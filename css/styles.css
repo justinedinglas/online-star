@@ -1,24 +1,22 @@
 /* Palette taken from "If Orpheus Was a Carp":
    coral sunset clouds, cornflower hibiscus shirt, deep sky blue, cream clouds, dark ink, blood-red accent. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light only;
   --coral: #E8603C;
   --coral-ink: #C24727;      /* coral dark enough for white text */
   --corn: #6F8FE3;
   --deep: #34449F;
   --cream: #FBEEDD;
-  --bg: light-dark(#FBF1E6, #1B1D3D);
-  --ink: light-dark(#2B1E22, #F7EBDD);
-  --muted: light-dark(#7A6160, #C3B8D2);
-  --card: light-dark(#FFF9F2, #25284D);
-  --line: light-dark(#EFD9C6, #383D70);
-  --accent: light-dark(#9B2B22, #F39A82);
-  --btn: light-dark(#C24727, #EE7650);
-  --btn-ink: light-dark(#fff, #23121A);
+  --bg: #FBF1E6;
+  --ink: #2B1E22;
+  --muted: #7A6160;
+  --card: #FFF9F2;
+  --line: #EFD9C6;
+  --accent: #9B2B22;
+  --btn: #C24727;
+  --btn-ink: #fff;
   --shadow: 0 1px 2px rgba(90, 40, 30, .06), 0 10px 30px rgba(90, 40, 30, .09);
 }
-:root[data-theme=light] { color-scheme: light; }
-:root[data-theme=dark] { color-scheme: dark; }
 
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 80px; }
@@ -175,8 +173,6 @@ footer .wrap { width: calc(100% - 2 * max(5vw, 16px)); padding: 20px 0 36px; col
 .latest .sub { font-size: 14px; }
 .col-latest .empty { padding: 26px 20px; }
 .col-latest .empty h3 { font-size: 21px; }
-.flinks a { color: inherit; text-decoration: none; }
-.flinks a:hover { color: var(--ink); text-decoration: underline; }
 .hero .by { margin: 6px 0 0; font-size: 15px; opacity: .92; }
 
 @media (min-width: 761px) and (max-width: 1020px) {
