@@ -102,22 +102,16 @@ function emptyBox(cat) {
 
 function homeView() {
   const latest = posts.slice(0, 6);
-  const firstPara = (site.bio || "").split(/\n\s*\n/)[0];
-  return `<section class="hero">${sky("50% 55%")}<div class="wrap"><h1>${esc(siteName())}</h1><p class="by">by ${esc(author())}</p><p>${esc(tagline())}</p>
-      ${isAdmin ? '<button class="btn light" data-new="music">Write a post</button>' : '<a class="btn light" href="#about">About me</a>'}</div></section>
-    <svg class="strip" aria-hidden="true"><rect width="100%" height="100%" fill="url(#aloha)"/></svg>
-    <section class="band"><div class="wrap"><div class="head"><h2>Latest posts</h2></div>
-      ${latest.length ? `<div class="grid">${latest.map(card).join("")}</div>` : emptyBox()}</div></section>
-    <section class="band" style="padding-top:0"><div class="wrap"><div class="head"><h2>Sections</h2></div><div class="tiles">
-      ${Object.entries(CATS).map(([k, c]) => {
-        const n = posts.filter((p) => p.cat === k).length;
-        return `<a class="tile" href="#${k}">${sky(c.pos, c.tint)}<h3>${esc(c.name)}</h3><p>${n} post${n === 1 ? "" : "s"}</p></a>`;
-      }).join("")}</div></div></section>
-    <section class="band" style="padding-top:0"><div class="wrap about">
-      <a class="portrait" href="#about" aria-label="About ${esc(author())}">${portrait()}</a>
-      <div><h2 style="font-size:clamp(30px,4vw,40px);margin-bottom:12px">Hi, I’m ${esc(author().split(" ")[0])}</h2>
-        <div class="prose">${firstPara ? md(firstPara) : `<p>${isAdmin ? "Add a short bio so readers know who’s writing." : "More about me soon."}</p>`}</div>
-        <a class="btn ghost" href="#about">Read my bio</a></div></div></section>`;
+  return `<section class="hero">${sky("50% 55%")}<div class="wrap"><h1>${esc(siteName())}</h1><p class="by">by ${esc(author())}</p><p>${esc(tagline())}</p></div></section>
+    <section class="band"><div class="wrap home-grid">
+      <div class="col-sections"><div class="head"><h2>Sections</h2></div><div class="tiles">
+        ${Object.entries(CATS).map(([k, c]) => {
+          const n = posts.filter((p) => p.cat === k).length;
+          return `<a class="tile" href="#${k}">${sky(c.pos, c.tint)}<h3>${esc(c.name)}</h3><p>${n} post${n === 1 ? "" : "s"}</p></a>`;
+        }).join("")}</div></div>
+      <aside class="col-latest" aria-label="Latest posts"><div class="head"><h2>Latest posts</h2></div>
+        ${latest.length ? `<div class="latest">${latest.map(card).join("")}</div>` : emptyBox()}</aside>
+    </div></section>`;
 }
 
 function sectionView(cat) {
@@ -247,8 +241,9 @@ function render() {
   $("#foot").textContent = `© ${new Date().getFullYear()} ${siteName()} · ${author()}`;
   document.title = siteName();
 
-  const navOn = CATS[h] ? h : h === "about" ? "about" : h.startsWith("p-") ? posts.find((p) => "p-" + p.id === h)?.cat || "" : h === "home" ? "home" : "";
-  $("#nav").innerHTML = [["home", "Home"], ...Object.entries(CATS).map(([k, c]) => [k, c.name]), ["about", "About"]]
+  const navOn = h === "about" ? "about" : h === "home" ? "home" : "";
+  const curCat = CATS[h] ? h : h.startsWith("p-") ? posts.find((p) => "p-" + p.id === h)?.cat || "" : "";
+  $("#nav").innerHTML = [["home", "Home"], ["about", "About"]]
     .map(([k, n]) => `<a href="#${k}"${navOn === k ? ' class="on" aria-current="page"' : ""}>${esc(n)}</a>`).join("");
 
   $("#acct").innerHTML = !CONFIGURED ? "" : authUser && !authUser.isAnonymous
@@ -257,8 +252,9 @@ function render() {
 
   const pendingN = isAdmin ? comments().filter((c) => !c.approved).length : 0;
   $("#adminbar").hidden = !isAdmin;
+  document.body.classList.toggle("is-admin", isAdmin);
   if (isAdmin) $("#adminbar").innerHTML = `<span>Admin</span>
-    <button class="btn small" data-new="${CATS[navOn] ? navOn : "music"}">New post</button>
+    <button class="btn small" data-new="${curCat || "music"}">New post</button>
     <button class="btn ghost small" data-bio>Edit bio</button>
     <a class="btn ghost small" href="#admin">Dashboard${pendingN ? ` · ${pendingN} to approve` : ""}</a>`;
 
@@ -286,11 +282,13 @@ $("#view").addEventListener("animationend", (e) => { if (e.target.id === "view")
 /* ---------- mobile menu ---------- */
 function setMenu(open) {
   document.querySelector(".top").classList.toggle("open", open);
+  document.body.classList.toggle("menu-open", open);
   $("#menubtn").setAttribute("aria-expanded", String(open));
   $("#menubtn").setAttribute("aria-label", open ? "Close menu" : "Open menu");
 }
 $("#menubtn").addEventListener("click", () => setMenu(!document.querySelector(".top").classList.contains("open")));
 $("#menu").addEventListener("click", (e) => { if (e.target.closest("a, button")) setMenu(false); });
+document.addEventListener("click", (e) => { if (document.body.classList.contains("menu-open") && !e.target.closest(".top")) setMenu(false); });
 window.addEventListener("hashchange", () => setMenu(false));
 window.matchMedia("(min-width: 761px)").addEventListener("change", (e) => { if (e.matches) setMenu(false); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
