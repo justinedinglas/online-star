@@ -310,8 +310,17 @@ const AUTH_ERRORS = {
   "auth/too-many-requests": "Too many tries. Wait a minute and try again.",
   "auth/operation-not-allowed": "This sign-in method isn’t switched on yet.",
   "auth/popup-blocked": "Your browser blocked the sign-in window. Allow pop-ups and try again.",
+  "auth/unauthorized-domain": "This website address isn’t allowed to sign in yet. Add it in Firebase → Authentication → Settings → Authorized domains.",
+  "auth/configuration-not-found": "Sign-in isn’t set up yet. Turn on Google and Email/Password in Firebase → Authentication → Sign-in method.",
+  "auth/invalid-api-key": "The Firebase settings in js/firebase-config.js don’t match your project.",
+  "auth/api-key-not-valid.-please-pass-a-valid-api-key.": "The Firebase settings in js/firebase-config.js don’t match your project.",
+  "auth/network-request-failed": "Couldn’t reach the sign-in service. Check your connection and try again.",
+  "auth/user-disabled": "This account has been turned off.",
 };
-const authErr = (e) => AUTH_ERRORS[e?.code] || "Something went wrong. Try again.";
+const authErr = (e) => {
+  console.error("Sign-in error:", e?.code, e);
+  return AUTH_ERRORS[e?.code] || `Something went wrong (${e?.code || "unknown error"}). Try again.`;
+};
 
 function openAuth(mode = "signin") {
   const signup = mode === "signup";
@@ -466,7 +475,7 @@ document.addEventListener("click", async (e) => {
   if (am) return openAuth(am.dataset.authmode);
   if (t.closest("[data-google]") && fb) {
     try { await fb.signInWithPopup(fb.auth, new fb.GoogleAuthProvider()); closeDlg(); toast("Signed in"); }
-    catch (err) { if (err?.code !== "auth/popup-closed-by-user" && err?.code !== "auth/cancelled-popup-request") { const el = $("#a-err"); if (el) el.textContent = authErr(err); } }
+    catch (err) { if (err?.code !== "auth/popup-closed-by-user" && err?.code !== "auth/cancelled-popup-request") { const el = $("#a-err"); if (el) el.textContent = authErr(err); else toast(authErr(err)); } }
     return;
   }
   if (t.closest("[data-reset]") && fb) {
