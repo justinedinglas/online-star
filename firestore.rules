@@ -1,0 +1,89 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Who is an admin ─────────────────────────────────────────────
+    // Only these accounts can post, edit, delete, approve comments, or block people.
+    // Keep this list in sync with ADMIN_EMAILS in js/firebase-config.js.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'keirasuniga@gmail.com',
+          'dinglasjustine@gmail.com'
+        ];
+    }
+
+    // A real account (Google, or email + password) with a verified email address.
+    function verifiedAccount() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && request.auth.token.email_verified == true;
+    }
+
+    function notBlocked() {
+      return !exists(/databases/$(database)/documents/banned/$(request.auth.uid));
+    }
+
+    // Comments need approval unless an admin has switched that off (default: on).
+    function moderationOn() {
+      return !exists(/databases/$(database)/documents/site/config)
+        || get(/databases/$(database)/documents/site/config).data.get('moderate', true) == true;
+    }
+
+    // ── Posts ───────────────────────────────────────────────────────
+    match /posts/{postId} {
+      allow read: if resource.data.draft == false || isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.draft is bool;
+      allow delete: if isAdmin();
+    }
+
+    // ── Bio + settings ──────────────────────────────────────────────
+    match /site/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ── Comments ────────────────────────────────────────────────────
+    match /comments/{commentId} {
+      // Everyone sees approved comments; people also see their own pending ones; admins see all.
+      allow read: if resource.data.approved == true
+        || isAdmin()
+        || (request.auth != null && resource.data.uid == request.auth.uid);
+
+      allow create: if verifiedAccount()
+        && notBlocked()
+        && request.resource.data.keys().hasOnly(['postId', 'name', 'text', 'uid', 'approved', 'created', 'author'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.postId is string
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.created == request.time
+        && request.resource.data.approved == (isAdmin() || !moderationOn())
+        && (!('author' in request.resource.data) || isAdmin())
+        && exists(/databases/$(database)/documents/posts/$(request.resource.data.postId));
+
+      // Only admins can change a comment, and only to approve it.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved']);
+
+      allow delete: if isAdmin()
+        || (request.auth != null && resource.data.uid == request.auth.uid);
+    }
+
+    // ── Blocked accounts ────────────────────────────────────────────
+    match /banned/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow write: if isAdmin();
+    }
+  }
+}
