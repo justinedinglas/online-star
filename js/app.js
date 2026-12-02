@@ -44,7 +44,11 @@ let searchQ = "";
 const author = () => site.name || SITE_DEFAULTS.author;
 const siteName = () => site.siteName || SITE_DEFAULTS.siteName;
 const tagline = () => site.tagline || SITE_DEFAULTS.tagline;
-const moderationOn = () => site.moderate !== false; // on unless an admin turns it off
+const moderationOn = () => site.moderate !== false;
+// The first email in ADMIN_EMAILS is the blog's author (Keira). Everyone else on that list is an admin.
+const AUTHOR_EMAIL = (ADMIN_EMAILS[0] || "").toLowerCase();
+const isAuthorUser = () => isAdmin && (authUser?.email || "").toLowerCase() === AUTHOR_EMAIL;
+const roleOf = (c) => c.role || (c.author ? "author" : ""); // on unless an admin turns it off
 const canComment = () => !!(authUser && !authUser.isAnonymous && authUser.emailVerified && !banned);
 const displayName = (u) => (u?.displayName || (u?.email || "").split("@")[0] || "Reader").slice(0, 60);
 function comments() {
@@ -84,7 +88,7 @@ function md(src) {
     return `<p>${inline(b).replace(/\n/g, "<br>")}</p>`;
   }).join("");
 }
-const stars = (n) => (n > 0 ? `<span class="stars" aria-label="${n} out of 5">${"★".repeat(n)}${"☆".repeat(5 - n)}</span>` : "");
+const stars = (n) => (n > 0 ? `<span class="stars" role="img" aria-label="Rated ${n} out of 5">${"★".repeat(n)}${"☆".repeat(5 - n)}</span>` : "");
 
 /* ---------- views ---------- */
 function card(p) {
@@ -138,12 +142,16 @@ function aboutView() {
 
 function commentItem(x) {
   const mine = authUser && x.uid === authUser.uid;
-  return `<div class="cm${x.approved ? "" : " pending"}"><div class="av${x.author ? " author" : ""}">${esc((x.name || "?")[0].toUpperCase())}</div><div>
-    <strong>${esc(x.name)}</strong>${x.author ? '<span class="tag">Author</span>' : ""}${x.approved ? "" : '<span class="tag">Awaiting approval</span>'}
+  const role = roleOf(x);
+  const badge = role === "author" ? '<span class="tag tag-author">Author</span>' : role === "admin" ? '<span class="tag tag-admin">Admin</span>' : "";
+  return `<div class="cm${x.approved ? "" : " pending"}"><div class="av${role ? " " + role : ""}" aria-hidden="true">${esc((x.name || "?")[0].toUpperCase())}</div><div>
+    <strong>${esc(x.name)}</strong>${badge}${x.approved ? "" : '<span class="tag">Awaiting approval</span>'}
     <small>${fmt(x.created)}</small>
-    ${isAdmin && !x.approved ? ` <button class="link" data-approve="${esc(x.id)}">Approve</button>` : ""}
-    ${isAdmin || mine ? ` <button class="link" data-delc="${esc(x.id)}">Delete</button>` : ""}
-    ${isAdmin && !x.author && !mine ? ` <button class="link" data-block="${esc(x.uid)}" data-bname="${esc(x.name)}">Block user</button>` : ""}
+    <span class="cm-tools">
+    ${isAdmin && !x.approved ? `<button class="link" data-approve="${esc(x.id)}">Approve</button>` : ""}
+    ${isAdmin || mine ? `<button class="link" data-delc="${esc(x.id)}">Delete<span class="sr-only"> comment by ${esc(x.name)}</span></button>` : ""}
+    ${isAdmin && !role && !mine ? `<button class="link" data-block="${esc(x.uid)}" data-bname="${esc(x.name)}">Block user<span class="sr-only"> ${esc(x.name)}</span></button>` : ""}
+    </span>
     <p>${esc(x.text)}</p></div></div>`;
 }
 
@@ -155,10 +163,13 @@ function commentGate(p) {
     return `<div class="gate"><p>Verify your email to comment. We sent a link to <strong>${esc(authUser.email)}</strong>.</p>
       <span><button class="btn ghost small" data-resend>Resend link</button> <button class="btn small" data-verified>I’ve verified</button></span></div>`;
   if (banned) return `<div class="gate"><p>This account can’t comment here.</p></div>`;
+  const asName = isAuthorUser() ? author() : displayName(authUser);
+  const asBadge = isAuthorUser() ? '<span class="tag tag-author">Author</span>' : isAdmin ? '<span class="tag tag-admin">Admin</span>' : "";
   return `<form class="cform" id="cform" data-post="${esc(p.id)}">
-    <label class="note" for="ctext">Commenting as <strong>${esc(isAdmin ? author() : displayName(authUser))}</strong></label>
-    <textarea id="ctext" maxlength="2000" required placeholder="What did you think?"></textarea>
-    <div class="row"><span class="note">${moderationOn() && !isAdmin ? "Comments appear after they’re approved." : "Be kind."}</span><button class="btn" type="submit">Post comment</button></div>
+    <p class="note">Commenting as <strong>${esc(asName)}</strong>${asBadge}${isAuthorUser() ? "" : ' <button type="button" class="link" data-account>Change name</button>'}</p>
+    <label for="ctext" class="sr-only">Your comment</label>
+    <textarea id="ctext" maxlength="2000" required placeholder="What did you think?" aria-describedby="chint"></textarea>
+    <div class="row"><span class="note" id="chint">${moderationOn() && !isAdmin ? "Comments appear after they’re approved." : "Be kind."}</span><button class="btn" type="submit">Post comment</button></div>
   </form>`;
 }
 
@@ -239,7 +250,8 @@ function render() {
 
   $("#brand").innerHTML = `${esc(siteName())}<span>✦</span>`;
   $("#foot").textContent = `© ${new Date().getFullYear()} ${siteName()} · ${author()}`;
-  document.title = siteName();
+  const pageName = CATS[h] ? CATS[h].name : h === "about" ? "About" : h === "admin" ? "Admin" : h.startsWith("p-") ? posts.find((p) => "p-" + p.id === h)?.title || "" : "";
+  document.title = pageName ? `${pageName} — ${siteName()}` : siteName();
 
   const navOn = h === "about" ? "about" : h === "home" ? "home" : "";
   const curCat = CATS[h] ? h : h.startsWith("p-") ? posts.find((p) => "p-" + p.id === h)?.cat || "" : "";
@@ -247,7 +259,7 @@ function render() {
     .map(([k, n]) => `<a href="#${k}"${navOn === k ? ' class="on" aria-current="page"' : ""}>${esc(n)}</a>`).join("");
 
   $("#acct").innerHTML = !CONFIGURED ? "" : authUser && !authUser.isAnonymous
-    ? `<span class="who">${esc(displayName(authUser))}</span><button class="link" data-signout>Sign out</button>`
+    ? `<button class="btn ghost small" data-account>Profile</button><button class="btn ghost small" data-signout>Sign out</button>`
     : `<button class="btn ghost small" data-auth="signin">Sign in</button>`;
 
   const pendingN = isAdmin ? comments().filter((c) => !c.approved).length : 0;
@@ -276,29 +288,92 @@ window.addEventListener("hashchange", () => {
   v.classList.remove("in-r", "in-l");
   void v.offsetWidth;
   v.classList.add(dir);
+  const h1 = v.querySelector("h1");
+  if (h1 && !document.body.classList.contains("menu-open")) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
 });
 $("#view").addEventListener("animationend", (e) => { if (e.target.id === "view") e.target.classList.remove("in-r", "in-l"); });
 
 /* ---------- mobile menu ---------- */
 function setMenu(open) {
-  document.querySelector(".top").classList.toggle("open", open);
+  const top = document.querySelector(".top");
+  const was = top.classList.contains("open");
+  if (open === was) return;
+  top.classList.toggle("open", open);
   document.body.classList.toggle("menu-open", open);
   $("#menubtn").setAttribute("aria-expanded", String(open));
   $("#menubtn").setAttribute("aria-label", open ? "Close menu" : "Open menu");
+  for (const el of [$("#view"), $("#setup"), document.querySelector("footer")]) if (el) el.inert = open;
+  if (open) $("#nav a")?.focus();
+  else if (top.contains(document.activeElement)) $("#menubtn").focus();
 }
 $("#menubtn").addEventListener("click", () => setMenu(!document.querySelector(".top").classList.contains("open")));
 $("#menu").addEventListener("click", (e) => { if (e.target.closest("a, button")) setMenu(false); });
 document.addEventListener("click", (e) => { if (document.body.classList.contains("menu-open") && !e.target.closest(".top")) setMenu(false); });
 window.addEventListener("hashchange", () => setMenu(false));
 window.matchMedia("(min-width: 761px)").addEventListener("change", (e) => { if (e.matches) setMenu(false); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
 
 /* ---------- dialogs ---------- */
-let lastFocus = null;
-const openDlg = () => { lastFocus = document.activeElement; $("#dlg").hidden = false; };
-const closeDlg = () => { $("#dlg").hidden = true; lastFocus?.focus?.(); };
+// Accessible modals: everything behind an open dialog is made inert (can't be tabbed to or read),
+// Escape closes the top one, and focus goes back to the button that opened it.
+const modalStack = [];
+function applyInert() {
+  const top = modalStack[modalStack.length - 1]?.el;
+  for (const el of document.body.children) {
+    if (el.id === "toast" || el.tagName === "SCRIPT") continue;
+    el.inert = top ? el !== top : false;
+  }
+  if (!top && document.body.classList.contains("menu-open")) for (const el of [$("#view"), $("#setup"), document.querySelector("footer")]) if (el) el.inert = true;
+}
+function pushModal(el) { modalStack.push({ el, opener: document.activeElement }); el.hidden = false; applyInert(); }
+function popModal(el) {
+  const i = modalStack.findIndex((m) => m.el === el);
+  if (i < 0) return;
+  const [m] = modalStack.splice(i, 1);
+  el.hidden = true;
+  applyInert();
+  if (m.opener && document.contains(m.opener) && !m.opener.closest("[hidden]")) m.opener.focus();
+}
+
+document.body.insertAdjacentHTML("afterbegin", '<button type="button" class="skip" id="skip">Skip to main content</button>');
+document.body.insertAdjacentHTML("beforeend", `<div class="dlg cfm" id="cfm" hidden><div class="panel small" role="alertdialog" aria-modal="true" aria-labelledby="cfmT" aria-describedby="cfmD">
+  <h2 id="cfmT"></h2><p id="cfmD"></p>
+  <div class="acts"><button type="button" class="btn ghost" id="cfmNo">Cancel</button><button type="button" class="btn" id="cfmYes"></button></div></div></div>`);
+(() => { const p = $("#panel"); p.setAttribute("role", "dialog"); p.setAttribute("aria-modal", "true"); p.setAttribute("aria-labelledby", "dlgT"); p.tabIndex = -1;
+  $("#toast").setAttribute("role", "status"); $("#toast").setAttribute("aria-live", "polite"); $("#view").tabIndex = -1; })();
+$("#skip").addEventListener("click", () => { const h = $("#view h1"); if (h) { h.tabIndex = -1; h.focus(); } else $("#view").focus(); });
+
+let cfmResolve = () => {};
+function confirmBox({ title, body = "", ok = "OK", danger = false }) {
+  return new Promise((resolve) => {
+    $("#cfmT").textContent = title;
+    $("#cfmD").textContent = body;
+    const yes = $("#cfmYes");
+    yes.textContent = ok;
+    yes.classList.toggle("danger", danger);
+    cfmResolve = (v) => { cfmResolve = () => {}; popModal($("#cfm")); resolve(v); };
+    pushModal($("#cfm"));
+    $("#cfmNo").focus(); // the safe choice is focused first
+  });
+}
+$("#cfmYes").addEventListener("click", () => cfmResolve(true));
+$("#cfmNo").addEventListener("click", () => cfmResolve(false));
+$("#cfm").addEventListener("click", (e) => { if (e.target.id === "cfm") cfmResolve(false); });
+
+let dlgDirty = false; // true when a post or bio form has unsaved typing
+const openDlg = () => { dlgDirty = false; if ($("#dlg").hidden) pushModal($("#dlg")); $("#panel").focus(); };
+async function closeDlg(force = false) {
+  if ($("#dlg").hidden) return;
+  if (!force && dlgDirty && !(await confirmBox({ title: "Discard your changes?", body: "What you’ve typed here hasn’t been saved and will be lost.", ok: "Discard", danger: true }))) return;
+  dlgDirty = false;
+  popModal($("#dlg"));
+}
 $("#dlg").addEventListener("click", (e) => { if (e.target.id === "dlg" || e.target.closest("[data-close]")) closeDlg(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#dlg").hidden) closeDlg(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!$("#cfm").hidden) return cfmResolve(false);
+  if (!$("#dlg").hidden) return closeDlg();
+  setMenu(false);
+});
 
 const AUTH_ERRORS = {
   "auth/email-already-in-use": "There’s already an account with that email. Try signing in.",
@@ -328,9 +403,9 @@ function openAuth(mode = "signin") {
     <div class="authbox">
       <button class="btn google" data-google>Continue with Google</button>
       <div class="or">or use email</div>
-      <div class="tabs" role="tablist">
-        <button type="button" role="tab" class="${signup ? "" : "on"}" aria-selected="${!signup}" data-authmode="signin">Sign in</button>
-        <button type="button" role="tab" class="${signup ? "on" : ""}" aria-selected="${signup}" data-authmode="signup">Create account</button>
+      <div class="tabs" role="group" aria-label="Sign in or create an account">
+        <button type="button" class="${signup ? "" : "on"}" aria-pressed="${!signup}" data-authmode="signin">Sign in</button>
+        <button type="button" class="${signup ? "on" : ""}" aria-pressed="${signup}" data-authmode="signup">Create account</button>
       </div>
       <form id="aform" class="fields" data-mode="${mode}">
         ${signup ? '<label>Name (shown on your comments)<input id="a-name" required maxlength="60" autocomplete="name"></label>' : ""}
@@ -354,6 +429,23 @@ function showVerify(email) {
     <p class="note">Can’t find it? Check your spam folder.</p>
     <div class="acts"><button class="btn ghost" data-resend>Resend link</button><button class="btn" data-verified>I’ve verified</button></div>`;
   if ($("#dlg").hidden) openDlg();
+}
+
+function openAccount() {
+  const u = fb?.auth.currentUser;
+  if (!u) return;
+  const usesPassword = u.providerData.some((p) => p.providerId === "password");
+  $("#panel").innerHTML = `<h2 id="dlgT">Your profile</h2>
+    <form id="acform" class="fields">
+      <label>Display name <span class="hint">shown on your comments</span><input id="ac-name" required maxlength="60" autocomplete="nickname" value="${esc(displayName(u))}"></label>
+      <label>Email<input value="${esc(u.email || "")}" disabled></label>
+      ${usesPassword
+        ? '<p class="note">Want a new password? <button type="button" class="link" data-pwreset>Email me a reset link</button></p>'
+        : '<p class="note">You sign in with Google, so your password is managed by Google.</p>'}
+      <div class="acts"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">Save</button></div>
+    </form>`;
+  openDlg();
+  $("#ac-name").focus();
 }
 
 function openEditor(p, cat) {
@@ -401,7 +493,7 @@ function openEditor(p, cat) {
       const ref = p ? fb.doc(fb.db, "posts", p.id) : fb.doc(fb.collection(fb.db, "posts"));
       if (!p) data.created = fb.serverTimestamp();
       await fb.setDoc(ref, data, { merge: true });
-      closeDlg();
+      closeDlg(true);
       location.hash = "p-" + ref.id;
       toast(draft ? "Draft saved" : p ? "Post updated" : "Post published");
     } catch (err) {
@@ -410,18 +502,20 @@ function openEditor(p, cat) {
     } finally { busy = false; }
   };
 
-  if (p) $("#delP").onclick = async (e) => {
-    const b = e.currentTarget;
-    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Click again to delete"; return; }
+  if (p) $("#delP").onclick = async () => {
+    const n = byPost(p.id).length;
+    const ok = await confirmBox({ title: "Delete this post?", body: `“${p.title}”${n ? ` and its ${n} comment${n > 1 ? "s" : ""}` : ""} will be permanently deleted. This can’t be undone.`, ok: "Delete post", danger: true });
+    if (!ok) return;
     try {
       await Promise.all(byPost(p.id).map((c) => fb.deleteDoc(fb.doc(fb.db, "comments", c.id))));
       await fb.deleteDoc(fb.doc(fb.db, "posts", p.id));
-      closeDlg();
+      closeDlg(true);
       location.hash = p.cat;
       toast("Post deleted");
     } catch (err) { console.error(err); toast("Couldn’t delete. Try again."); }
   };
   openDlg();
+  $("#pform").addEventListener("input", () => (dlgDirty = true));
   $("#f-title").focus();
 }
 
@@ -444,12 +538,14 @@ function openBio() {
         siteName: v("b-site"), name: v("b-name"), tagline: v("b-tag"), photo: v("b-photo"), bio: $("#b-bio").value,
         listening: v("b-l"), reading: v("b-r"), watching: v("b-w"), moderate: moderationOn(),
       }, { merge: true });
-      closeDlg();
+      closeDlg(true);
       toast("Bio saved");
     } catch (err) { console.error(err); toast("Couldn’t save. Try again."); }
     finally { busy = false; }
   };
   openDlg();
+  $("#bform").addEventListener("input", () => (dlgDirty = true));
+  $("#b-site").focus();
 }
 
 /* ---------- events ---------- */
@@ -468,20 +564,29 @@ document.addEventListener("click", async (e) => {
   const ed = t.closest("[data-edit]");
   if (ed && isAdmin) return openEditor(posts.find((p) => p.id === ed.dataset.edit));
   if (t.closest("[data-bio]") && isAdmin) return openBio();
+  if (t.closest("[data-account]")) return openAccount();
+  if (t.closest("[data-pwreset]") && fb?.auth.currentUser) {
+    const email = fb.auth.currentUser.email;
+    const ok = await confirmBox({ title: "Reset your password?", body: `We’ll email a reset link to ${email}. Your current password keeps working until you choose a new one.`, ok: "Send reset email" });
+    if (ok) run(() => fb.sendPasswordResetEmail(fb.auth, email), "Reset link sent. Check your email.");
+    return;
+  }
 
   const au = t.closest("[data-auth]");
   if (au) return openAuth(au.dataset.auth);
   const am = t.closest("[data-authmode]");
   if (am) return openAuth(am.dataset.authmode);
   if (t.closest("[data-google]") && fb) {
-    try { await fb.signInWithPopup(fb.auth, new fb.GoogleAuthProvider()); closeDlg(); toast("Signed in"); }
+    try { await fb.signInWithPopup(fb.auth, new fb.GoogleAuthProvider()); closeDlg(true); toast("Signed in"); }
     catch (err) { if (err?.code !== "auth/popup-closed-by-user" && err?.code !== "auth/cancelled-popup-request") { const el = $("#a-err"); if (el) el.textContent = authErr(err); else toast(authErr(err)); } }
     return;
   }
   if (t.closest("[data-reset]") && fb) {
     const email = $("#a-email")?.value.trim();
-    if (!email) { $("#a-err").textContent = "Type your email above first."; return; }
-    return run(() => fb.sendPasswordResetEmail(fb.auth, email), "Password reset email sent");
+    if (!email) { $("#a-err").textContent = "Type your email above first."; $("#a-email").focus(); return; }
+    const ok = await confirmBox({ title: "Reset your password?", body: `We’ll email a reset link to ${email}. Your current password keeps working until you choose a new one.`, ok: "Send reset email" });
+    if (ok) run(() => fb.sendPasswordResetEmail(fb.auth, email), "Reset link sent. Check your email.");
+    return;
   }
   if (t.closest("[data-resend]") && fb?.auth.currentUser) return run(() => fb.sendEmailVerification(fb.auth.currentUser), "Verification email sent");
   if (t.closest("[data-verified]") && fb?.auth.currentUser) {
@@ -490,37 +595,78 @@ document.addEventListener("click", async (e) => {
       await fb.auth.currentUser.getIdToken(true); // refresh so the database sees "verified"
       authUser = fb.auth.currentUser;
       if (!authUser.emailVerified) { toast("Not verified yet — click the link in your email first."); return; }
-      closeDlg(); toast("You’re verified. Welcome!"); onAuth(authUser);
+      closeDlg(true); toast("You’re verified. Welcome!"); onAuth(authUser);
     });
   }
-  if (t.closest("[data-signout]") && fb) { await fb.signOut(fb.auth); if (currentHash() === "admin") location.hash = "home"; return; }
+  if (t.closest("[data-signout]") && fb) {
+    const ok = await confirmBox({ title: "Sign out?", body: `You’ll need to sign in again to comment${isAdmin ? " or post" : ""}.`, ok: "Sign out" });
+    if (!ok) return;
+    await fb.signOut(fb.auth);
+    toast("Signed out");
+    if (currentHash() === "admin") location.hash = "home";
+    return;
+  }
 
   const ap = t.closest("[data-approve]");
   if (ap && isAdmin) return run(() => fb.updateDoc(fb.doc(fb.db, "comments", ap.dataset.approve), { approved: true }), "Comment approved");
   const dc = t.closest("[data-delc]");
-  if (dc) return run(() => fb.deleteDoc(fb.doc(fb.db, "comments", dc.dataset.delc)), "Comment deleted");
+  if (dc) {
+    const ok = await confirmBox({ title: "Delete this comment?", body: "It will be removed for everyone. This can’t be undone.", ok: "Delete comment", danger: true });
+    if (ok) run(() => fb.deleteDoc(fb.doc(fb.db, "comments", dc.dataset.delc)), "Comment deleted");
+    return;
+  }
   const bl = t.closest("[data-block]");
   if (bl && isAdmin) {
-    if (!bl.dataset.sure) { bl.dataset.sure = "1"; bl.textContent = "Click again to block"; return; }
     const uid = bl.dataset.block;
+    const who = bl.dataset.bname || "this person";
+    const ok = await confirmBox({ title: `Block ${who}?`, body: "They won’t be able to comment again, and all of their comments will be removed. You can unblock them later from the Dashboard.", ok: "Block", danger: true });
+    if (!ok) return;
     return run(async () => {
       await fb.setDoc(fb.doc(fb.db, "banned", uid), { name: bl.dataset.bname || "", at: fb.serverTimestamp() });
       await Promise.all(comments().filter((c) => c.uid === uid).map((c) => fb.deleteDoc(fb.doc(fb.db, "comments", c.id))));
     }, "User blocked and their comments removed");
   }
   const ub = t.closest("[data-unblock]");
-  if (ub && isAdmin) return run(() => fb.deleteDoc(fb.doc(fb.db, "banned", ub.dataset.unblock)), "User unblocked");
+  if (ub && isAdmin) {
+    const ok = await confirmBox({ title: "Unblock this account?", body: "They’ll be able to comment again.", ok: "Unblock" });
+    if (ok) run(() => fb.deleteDoc(fb.doc(fb.db, "banned", ub.dataset.unblock)), "User unblocked");
+    return;
+  }
 });
 
 document.addEventListener("change", (e) => {
   if (e.target.id === "modToggle" && isAdmin) {
     const on = e.target.checked;
+    if (!on) {
+      confirmBox({ title: "Turn off comment approval?", body: "New comments from readers will appear publicly right away, without you checking them first.", ok: "Turn off" }).then((ok) => {
+        if (!ok) { e.target.checked = true; return; }
+        run(() => fb.setDoc(fb.doc(fb.db, "site", "config"), { moderate: false }, { merge: true }), "Comments now appear right away");
+      });
+      return;
+    }
     run(() => fb.setDoc(fb.doc(fb.db, "site", "config"), { moderate: on }, { merge: true }), on ? "Comments now need approval" : "Comments now appear right away");
   }
 });
 document.addEventListener("input", (e) => { if (e.target.id === "q") { searchQ = e.target.value; render(); } });
 
 document.addEventListener("submit", async (e) => {
+  if (e.target.id === "acform") {
+    e.preventDefault();
+    const nm = $("#ac-name").value.trim();
+    if (!nm) return;
+    return run(async () => {
+      const u = fb.auth.currentUser;
+      await fb.updateProfile(u, { displayName: nm });
+      await u.reload();
+      authUser = fb.auth.currentUser;
+      // put the new name on this person's earlier comments too
+      const mine = comments().filter((c) => c.uid === u.uid && roleOf(c) !== "author" && c.name !== nm);
+      try { await Promise.all(mine.map((c) => fb.updateDoc(fb.doc(fb.db, "comments", c.id), { name: nm }))); }
+      catch (err) { console.error("Couldn’t rename old comments:", err); }
+      closeDlg(true);
+      render();
+    }, "Saved");
+  }
   if (e.target.id === "aform") {
     e.preventDefault();
     if (busy || !fb) return;
@@ -541,7 +687,7 @@ document.addEventListener("submit", async (e) => {
       } else {
         const cred = await fb.signInWithEmailAndPassword(fb.auth, email, pass);
         if (!cred.user.emailVerified) showVerify(email);
-        else { closeDlg(); toast("Signed in"); }
+        else { closeDlg(true); toast("Signed in"); }
       }
     } catch (ex) { err.textContent = authErr(ex); }
     finally { busy = false; }
@@ -556,8 +702,8 @@ document.addEventListener("submit", async (e) => {
   busy = true;
   try {
     const approved = isAdmin || !moderationOn();
-    const data = { postId: e.target.dataset.post, name: isAdmin ? author() : displayName(authUser), text, uid: authUser.uid, approved, created: fb.serverTimestamp() };
-    if (isAdmin) data.author = true;
+    const data = { postId: e.target.dataset.post, name: isAuthorUser() ? author() : displayName(authUser), text, uid: authUser.uid, approved, created: fb.serverTimestamp() };
+    if (isAdmin) data.role = isAuthorUser() ? "author" : "admin";
     await fb.addDoc(fb.collection(fb.db, "comments"), data);
     $("#ctext").value = "";
     toast(approved ? "Comment posted" : "Thanks! Your comment will show once it’s approved.");

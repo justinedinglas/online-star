@@ -58,7 +58,7 @@ service cloud.firestore {
 
       allow create: if verifiedAccount()
         && notBlocked()
-        && request.resource.data.keys().hasOnly(['postId', 'name', 'text', 'uid', 'approved', 'created', 'author'])
+        && request.resource.data.keys().hasOnly(['postId', 'name', 'text', 'uid', 'approved', 'created', 'author', 'role'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.postId is string
         && request.resource.data.name is string
@@ -70,11 +70,20 @@ service cloud.firestore {
         && request.resource.data.created == request.time
         && request.resource.data.approved == (isAdmin() || !moderationOn())
         && (!('author' in request.resource.data) || isAdmin())
+        // only admins can mark a comment as written by the Author or an Admin
+        && (!('role' in request.resource.data) || (isAdmin() && request.resource.data.role in ['author', 'admin']))
         && exists(/databases/$(database)/documents/posts/$(request.resource.data.postId));
 
-      // Only admins can change a comment, and only to approve it.
-      allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved']);
+      // Admins can approve a comment. People can change the name on their own comments
+      // (used when they edit their display name). Nothing else can be edited.
+      allow update: if (isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved']))
+        || (request.auth != null
+          && resource.data.uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 60);
 
       allow delete: if isAdmin()
         || (request.auth != null && resource.data.uid == request.auth.uid);
